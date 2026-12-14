@@ -2,228 +2,72 @@
 
 <img src="assets/logo.svg" alt="MOM" width="120" />
 
-# _mom_
+# _mom_ is retired
 
-_Memory Oriented Machine — she remembers, so you don't have to._
-
-<p>
-  <a href="https://github.com/momhq/mom/releases"><img src="https://img.shields.io/github/v/release/momhq/mom?style=flat-square&color=FFCC2C" alt="Release"></a>
-  <a href="https://github.com/momhq/mom/actions"><img src="https://img.shields.io/github/actions/workflow/status/momhq/mom/ci.yml?style=flat-square&label=CI" alt="CI"></a>
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26+-3B1F0A?style=flat-square" alt="Go 1.26+"></a>
-  <a href="https://github.com/momhq/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-momhq/tap-4A6B3A?style=flat-square" alt="Homebrew tap"></a>
-  <a href="https://github.com/momhq/mom/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-4A6B3A?style=flat-square" alt="Apache 2.0 license"></a>
-  <a href="https://skills.sh/momhq/mom"><img src="https://skills.sh/b/momhq/mom" alt="skills.sh installs"></a>
-</p>
-
-[Install](#install) • [Quick start](#quick-start) • [How it works](#how-it-works) • [Typical workflow](#typical-workflow) • [Harness support](#harness-support)
+_She remembered everything. That turned out not to be the hard part._
 
 </div>
 
-_Mom_ gives AI coding agents persistent memory across sessions, projects, and tools.
-
-Instead of re-explaining architecture, decisions, conventions, and constraints every time you start a new chat, _mom_ records them to an append-only Ledger and projects them into a per-project **markdown vault** your agent reads with its normal file tools.
-
 > [!IMPORTANT]
-> `v0.53.0-alpha` is the current public alpha. It replaces the SQLite vault and MCP server with a per-project markdown vault projected from an append-only Ledger (see [ADR 0024](adr/0024-v050-markdown-vault-memory.md)). Pi, Claude Code, and Codex flows are validated end-to-end. Upgrading from an older install? See [Upgrade](#upgrade-from-older-mom-installs).
+> **This project has ended.** There will be no more releases, fixes or support. The code stays here under Apache 2.0 for anyone who wants to read it or fork it. The last release is [`v0.53.0-alpha`](https://github.com/momhq/mom/releases/tag/v0.53.0-alpha), and its README is [still available](https://github.com/momhq/mom/blob/v0.53.0-alpha/README.md).
 
-## Why _mom_?
+## What _mom_ was
 
-AI agents are useful, but they forget.
+_Mom_ was a memory layer for AI coding agents (Claude Code, Codex, Pi). It watched your sessions, kept every turn in an append-only ledger, and turned them into memory the next agent could read, so you wouldn't have to re-explain your project in every new chat.
 
-_Mom_ is the memory layer beside them:
+Between April and December 2026 it went through 22 releases, 1,075 commits and 32 architecture decision records, then an unreleased rewrite in Rust with a desktop app.
 
-- **Persistent** — memory survives `/clear`, compaction, restarts, and tool switches.
-- **Local-first** — captured turns live in an append-only Ledger at `$HOME/.mom/ledger/`; the projected vault lives per-project under `.mom/vault/`.
-- **Plain markdown** — memory is `.md` files you can open, read, and diff. The agent reads them with its normal file tools; there is no query server.
-- **Harness-agnostic** — Pi, Claude Code, and Codex are integration targets, not storage silos.
-- **Agent-integrated** — memory is delivered through the harness context file and _mom_ skills.
-- **Continuously recorded** — supported harness transcripts are watched and folded into the vault.
+## What we learned
 
-## Install
+**The problem with agent memory is not storage or retrieval. It is knowing what is still true, and where to find it.**
 
-### Homebrew
+We built the stack most memory tools build:
 
-```bash
-brew install momhq/tap/mom
-```
+- SQLite with full-text search and BM25 ranking
+- query relaxation
+- a graph schema and memory typing
+- background workers on an event bus
+- an MCP server with recall tools
 
-To upgrade:
+We learned three things the hard way:
 
-```bash
-brew update && brew upgrade mom && mom version
-```
+- **Recall failed on real data.** In our own words at the time, recall "returns empty results in most real-world vaults". When it did return something, BM25 ranked unrelated memories above the one that contained the exact phrase. The fix on the table was more machinery: embeddings.
+- **Plain markdown worked better.** In v0.50 we deleted all of it, and nearly half the codebase went with it. Memory became markdown files the agent reads with its own file tools. That was a clear improvement. Then we found Jake Van Clief's ICM and rebuilt the vault to follow it.
+- **Who writes the memory, and when, decided its quality.** Even as an ICM vault, _mom_ wrote memory the wrong way: a separate model, after the fact, from transcript summaries, without the code in front of it. We ended up with:
+  - 61 topics with near-duplicate names
+  - facts that had been false for months
+  - decisions cut down to 180-word summaries
+  - one file holding 2,133 words of metadata around 259 words of content
 
-### From source
+In December we compared _mom_'s memory of its own repo with a project of ours that uses plain ICM and nothing else: no _mom_, no database, no vector store. In that project, the agent doing the work updates the document that owns each fact, in the same commit. We compared them on:
 
-```bash
-git clone https://github.com/momhq/mom.git
-cd mom
-make install
-```
+- who writes the memory
+- whether outdated facts get corrected
+- how much detail survives
+- how the agent finds what it needs
+- what it costs to read
 
-## Quick start
+The plain ICM project came out ahead on every one of them. _Mom_'s memory sat behind about 120,000 lines of Rust and 2,200 tests. The ICM project's memory was a set of markdown files and a link check.
 
-Initialize _mom_ once:
+What we would tell anyone building a "second brain" or a "company brain" for agents:
 
-```bash
-mom init
-```
+1. **Agents already know how to read files.** A folder of markdown with a routing table *is* the retrieval system. You don't need a vector store, a graph or an MCP server in front of it.
+2. **Memory is written, not captured.** Capturing sessions is easy, and _mom_'s capture worked from day one. Turning a pile of transcripts into knowledge you can trust is the whole problem. A model summarizing after the fact does that badly; the agent that just did the work does it well.
+3. **Decide at write time, not at read time.** A brain that indexes everything has to guess at read time what matters. ICM decides at write time: every fact has one home, and a router tells the agent where that home is.
+4. **More machinery was always the proposed fix, and it never was the fix.** Our tests proved the memory was reproducible to the byte, not that it was correct.
 
-_Mom_ will set up its central store at `~/.mom` (config + Ledger), configure detected harness integrations, install _mom_ skills where supported, ask whether to start capturing the current directory, and start the watch daemon.
+## Use ICM instead
 
-Then open your agent and work normally. _Mom_ records sessions in the background and folds them into the vault. At the start of each session your agent reads `.mom/vault/` on its own, so it already knows your project's history — just ask. The skills you'll actually run:
+**ICM (Interpretable Context Methodology)** is Jake Van Clief's method. You keep folders of plain-English markdown with small routing files, and one general-purpose agent reads only what the current task needs. His short name for it is "folders over agents."
 
-```text
-/mom-fold     # save recent sessions into the vault (e.g. when wrapping up)
-/mom-status   # check that mom is capturing, and what it knows
-```
+- **The paper:** [Interpretable Context Methodology: Folder Structure as Agent Architecture](https://arxiv.org/abs/2603.16021), by Van Clief and McDermott.
+- **The skill:** [icm-architect](https://github.com/RinDig/icm-architect) builds a new ICM workspace, or restructures an existing folder or repo into one.
+- **The videos:** [@JEVanClief](https://www.youtube.com/@JEVanClief). Start with [*Stop Building AI Agents. Use This Folder System Instead.*](https://www.youtube.com/watch?v=MkN-ss2Nl10)
 
-## How it works
+This is what we use now, every day, in place of _mom_.
 
-The write path is a straight line; agents read the projected markdown directly.
+## Want to talk about it?
 
-```text
-AI harnesses (Pi · Claude Code · Codex)
-        │  transcripts
-        ▼
-mom watcher → Editor → Ledger          ($HOME/.mom/ledger/, append-only)
-        │
-        │  mom vault fold  (/mom-fold, or the daemon timer)
-        ▼
-services/projection  (Reader → Synthesizer → Writer)
-        │
-        ▼
-.mom/vault/*.md   ← the agent reads these with its file tools
-  ├─ INDEX.md               # routing-only: what to read for what task
-  ├─ identity.md             # layer A: always-load project orientation
-  ├─ reference/INDEX.md      # layer B: decisions, facts
-  ├─ conventions/INDEX.md    # layer B: process/workflow rules
-  └─ episodes/<hash>.md      # layer C: raw provenance, evidence-loaded last
-```
+If you're setting up memory or shared context for agents (for yourself or for a team) and want guidance on doing it with ICM, or just want to compare notes, reach out: [@hermitoad on GitHub](https://github.com/hermitoad) or [LinkedIn](https://www.linkedin.com/in/vinimarino/).
 
-Lose the vault and `mom vault rebuild` regenerates it from the Ledger; the Ledger is the durable backbone and is never derived.
-
-## Typical workflow
-
-After installing _mom_, open your agent and work normally.
-
-_Mom_ watches supported transcript sources in the background and records them to its Ledger. After a long session, or whenever you want to preserve recent context, ask your agent to run:
-
-```text
-/mom-fold
-```
-
-The skill folds newly captured sessions into a navigable markdown vault under `.mom/vault/`.
-
-There is no recall command to run. At the start of each session your agent reads `.mom/vault/INDEX.md` and follows it to the relevant memory, so it answers from what _mom_ already knows — decisions, conventions, and context — without you re-explaining them. Just work normally.
-
-To check that _mom_ is connected:
-
-```text
-/mom-status
-```
-
-### Explore with Lens
-
-For a visual view of captured sessions and privacy-projected tool activity, run:
-
-```bash
-mom lens
-```
-
-Lens is local (loopback only) and reads the append-only Ledger.
-
-## Harness support
-
-| Harness | Current status | Notes |
-| --- | --- | --- |
-| Pi | Validated | Native extension support via `pi install npm:pi-mom`. Gold standard for _mom_. |
-| Claude Code | Validated | Fluent speaker. Provides all the necessary tools _mom_ needs. |
-| Codex | Validated | Hooks and per-turn project scoping working end-to-end. |
-
-> [!NOTE]
-> _Mom_ uses **harness** to mean the agent framework around the model: tools, hooks, transcripts, and prompt/context files.
-
-## Upgrade from older _mom_ installs
-
-If you already have an older _mom_ install:
-
-```bash
-mom upgrade --dry-run
-mom upgrade
-```
-
-Upgrade regenerates the harness context blocks, tears down the retired MCP registration, removes obsolete hook commands and deprecated skills, and installs or updates the current skills as a soft-fail step.
-
-> [!IMPORTANT]
-> v0.50 does **not** migrate a pre-v0.50 SQLite vault (`$HOME/.mom/mom.db`). The new vault rebuilds from go-forward capture in the Ledger. `mom upgrade` detects a leftover `mom.db` and prints the command to remove it once capture is confirmed.
-
-## Data and privacy
-
-_Mom_ is local-first.
-
-- The append-only Ledger lives at `$HOME/.mom/ledger/`; the projected vault lives per-project under `.mom/vault/`.
-- `MOM_VAULT=/path/to/dir` overrides the central `$HOME/.mom` location for tests or isolated runs.
-- Capture is privacy-gated: a turn is only recorded when the directory is bound to a project (`.mom-project.yaml`).
-- Lens uses privacy-projected metadata.
-- Raw tool arguments, raw user text, shell command arguments, query strings, paths, and flags are not stored as operational log detail.
-- Explicit record flows reject invented session IDs; harness session IDs must come from the harness.
-
-## Troubleshooting
-
-### Check installation
-
-```bash
-mom version
-mom status
-mom doctor
-```
-
-### Watcher is not seeing new sessions
-
-```bash
-mom watch --status
-mom watch --sweep
-```
-
-_Mom_ canonicalizes project paths, including macOS `/tmp` and `/private/tmp`, so watcher state should not split across symlinked aliases.
-
-### Skills are missing
-
-Run init or upgrade again:
-
-```bash
-mom init
-# or
-mom upgrade
-```
-
-Skills install is a soft-fail step, so _mom_ can be usable even if the external skills installer is temporarily unavailable.
-
-## Project layout
-
-The codebase is organised into role-based top-level buckets (see [ADR 0017](adr/0017-role-based-repo-layout.md)).
-
-```text
-.
-├── cmd/mom/                # entrypoint
-├── ingress/                # external input: CLI, watcher adapters, harness detection
-├── events/                 # canonical event Editor, schema Registry, envelope
-├── services/               # projection (the fold) and lens (dashboard)
-├── storage/                # durable state — ledger (append-only), librarian (path resolver)
-├── ops/                    # background lifecycle — daemon, diagnose
-├── shared/                 # cross-cutting utilities — config, pathutil, scope, project, ux, archtest
-├── adr/                    # architecture decisions
-├── prd/                    # product requirements
-├── skills/                 # _mom_ slash skills
-├── assets/                 # logo and brand assets
-├── Formula/mom.rb          # Homebrew formula
-└── .github/workflows/      # CI and release automation
-```
-
-## Resources
-
-- [Latest release](https://github.com/momhq/mom/releases/latest)
-- [Issues](https://github.com/momhq/mom/issues)
-- [Homebrew tap](https://github.com/momhq/homebrew-tap)
-- [Privacy policy](https://github.com/momhq/mom/blob/main/PRIVACY.md)
+Thank you to everyone who starred, forked, filed an issue or gave _mom_ a try.
